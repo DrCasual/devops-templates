@@ -6,7 +6,9 @@
 #   DEPLOY_DIR        folder with .env, data and the running stack (required)
 #   IMAGE             full image reference to deploy, e.g. ghcr.io/me/app:sha-abc123 (required)
 #   COMPOSE_SRC       compose file from the repo checkout, copied to DEPLOY_DIR/compose.yaml (required)
-#   SERVICE           service in the compose file that runs IMAGE (default: app)
+#   SERVICE           service(s) in the compose file that run IMAGE, separated by spaces (default: app)
+#   MIGRATE_SERVICE   one-off service that also runs IMAGE and updates the database before the new version
+#                     starts (optional). If it fails, the running version is left alone.
 #   HEALTH_URL        URL that must answer 2xx after the deploy (required)
 #   HEALTH_EXPECT     text the health response must contain (optional, e.g. the commit sha)
 #   HEALTH_TIMEOUT    seconds to wait for a healthy app (default: 120)
@@ -18,7 +20,10 @@ set -euo pipefail
 : "${IMAGE:?IMAGE is required}"
 : "${COMPOSE_SRC:?COMPOSE_SRC is required}"
 : "${HEALTH_URL:?HEALTH_URL is required}"
-SERVICE="${SERVICE:-app}"
+read -r -a services <<< "${SERVICE:-app}"
+MIGRATE_SERVICE="${MIGRATE_SERVICE:-}"
+image_services=("${services[@]}")
+[ -z "$MIGRATE_SERVICE" ] || image_services+=("$MIGRATE_SERVICE")
 HEALTH_EXPECT="${HEALTH_EXPECT:-}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 BACKUP_CMD="${BACKUP_CMD:-}"
@@ -40,12 +45,14 @@ previous="$(cat .deploy/current 2>/dev/null || true)"
 write_override() {
   # compose.override.yaml is loaded automatically, so manual commands
   # (docker compose ps / logs / exec) keep using the deployed image.
-  cat > compose.override.yaml <<EOF
-# Written by the deploy pipeline. Do not edit: the next deploy overwrites it.
-services:
-  ${SERVICE}:
-    image: $1
-EOF
+  local name
+  {
+    echo "# Written by the deploy pipeline. Do not edit: the next deploy overwrites it."
+    echo "services:"
+    for name in "${image_services[@]}"; do
+      printf '  %s:\n    image: %s\n' "$name" "$1"
+    done
+  } > compose.override.yaml
 }
 
 healthy() {
@@ -72,7 +79,16 @@ fi
 
 log "Deploying $IMAGE (previous: ${previous:-none})"
 write_override "$IMAGE"
-docker compose pull "$SERVICE"
+docker compose pull "${image_services[@]}"
+
+if [ -n "$MIGRATE_SERVICE" ]; then
+  log "Database update ($MIGRATE_SERVICE)"
+  if ! docker compose run --rm -T "$MIGRATE_SERVICE"; then
+    if [ -n "$previous" ]; then write_override "$previous"; else rm -f compose.override.yaml; fi
+    fail "Database update for $IMAGE failed; the new version was not started (still running: ${previous:-none})."
+  fi
+fi
+
 docker compose up -d --remove-orphans
 
 log "Health check $HEALTH_URL"
@@ -84,8 +100,8 @@ if healthy; then
   exit 0
 fi
 
-echo "::group::Logs of $SERVICE"
-docker compose logs --tail 100 "$SERVICE" || true
+echo "::group::Logs of ${services[*]}"
+docker compose logs --tail 100 "${services[@]}" || true
 echo "::endgroup::"
 
 if [ -n "$previous" ] && [ "$previous" != "$IMAGE" ]; then

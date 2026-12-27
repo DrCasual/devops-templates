@@ -30,7 +30,7 @@ Call them with `uses: DrCasual/devops-templates/.github/workflows/<file>@v1`.
 | `ci-node.yml` | `npm ci`, typecheck, lint, test, build | `node-version`, `working-directory`, `*-command` |
 | `docker-image.yml` | build image, optional smoke test, optional push to GHCR as `sha-<7>` | `push`, `extra-tags`, `smoke-command`, `build-args` |
 | `promote-image.yml` | add release tags to the image of this commit (builds it if missing) | `tags` (default: git tag + `latest`) |
-| `deploy.yml` | deploy on a self-hosted runner: backup → pull → up → health check → rollback | `environment`, `image`, `deploy-dir`, `health-url`, `backup-command`, `runs-on`, `latest-only` (skip when the branch already moved on) |
+| `deploy.yml` | deploy on a self-hosted runner: backup → pull → optional database update → up → health check → rollback | `environment`, `image`, `deploy-dir`, `health-url`, `backup-command`, `service` (one or more), `migrate-service`, `runs-on`, `latest-only` (skip when the branch already moved on) |
 | `github-release.yml` | GitHub Release with generated notes; `-rc` tags become pre-releases | `notes-prefix` |
 | `pr-labels.yml` | label PRs `feature` / `fix` / `chore` from the branch prefix | — |
 
@@ -41,6 +41,8 @@ The composite action `actions/compose-deploy` does the actual deploy and can als
 - A **Dockerfile** that accepts `ARG APP_COMMIT` and exposes it, for example in the health response. The deploy only counts as done when the health URL answers **and** contains the commit sha, so an old container that happens to be up does not count.
 - A **health endpoint**, for example `GET /health` → `{"ok": true, "commit": "<sha>"}`.
 - A **compose file** in the repo, by default `deploy/compose.yaml`. Its app service has `image: ghcr.io/<owner>/<repo>:latest` as a placeholder. The deploy writes the real tag to `compose.override.yaml` next to it, so `docker compose ps / logs / exec` keep working by hand on the server.
+- **More than one container from the same image** (for example an API and a worker): list them, `service: api worker`. All of them move to the new version and roll back together.
+- **A separate database update step:** name it in `migrate-service: migrate`. In the compose file, give that service `profiles: ["tools"]` so it only runs when asked. It runs before the new version starts; if it fails, the running version stays up.
 
 ### What lives only on the server
 
