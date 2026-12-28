@@ -1,5 +1,5 @@
 # Reusable: deploy an image with Docker Compose on a self-hosted runner
-# (backup → pull → up → health check → automatic rollback).
+# (backup → pull → database update → up → health check → automatic rollback).
 name: deploy
 
 on:
@@ -24,8 +24,15 @@ on:
         type: string
         default: deploy/compose.yaml
       service:
+        description: Service(s) in the compose file that run the image, separated by spaces.
         type: string
         default: app
+      migrate-service:
+        description: >-
+          One-off compose service that updates the database, run with the new image before the new version
+          starts. If it fails, the running version stays up. Leave empty when the app does this itself.
+        type: string
+        default: ""
       health-url:
         type: string
         required: true
@@ -92,6 +99,7 @@ jobs:
           image: ${{ inputs.image }}
           compose-file: ${{ inputs.compose-file }}
           service: ${{ inputs.service }}
+          migrate-service: ${{ inputs.migrate-service }}
           health-url: ${{ inputs.health-url }}
           health-expect: ${{ inputs.health-expect || github.sha }}
           health-timeout: ${{ inputs.health-timeout }}

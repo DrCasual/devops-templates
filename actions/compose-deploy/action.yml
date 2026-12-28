@@ -12,8 +12,11 @@ inputs:
     description: Compose file in the repository checkout, copied to deploy-dir/compose.yaml.
     required: true
   service:
-    description: Service in the compose file that runs the image.
+    description: Service(s) in the compose file that run the image, separated by spaces.
     default: app
+  migrate-service:
+    description: One-off service, run with the new image before the new version starts, that updates the database.
+    default: ""
   health-url:
     description: URL that must answer 2xx after the deploy.
     required: true
@@ -39,6 +42,7 @@ runs:
         IMAGE: ${{ inputs.image }}
         COMPOSE_SRC: ${{ github.workspace }}/${{ inputs.compose-file }}
         SERVICE: ${{ inputs.service }}
+        MIGRATE_SERVICE: ${{ inputs.migrate-service }}
         HEALTH_URL: ${{ inputs.health-url }}
         HEALTH_EXPECT: ${{ inputs.health-expect }}
         HEALTH_TIMEOUT: ${{ inputs.health-timeout }}
