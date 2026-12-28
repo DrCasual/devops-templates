@@ -1,0 +1,50 @@
+# Infisical: the web interface where the secrets of every app live (docs/secrets.md).
+# Runs once per server, in /opt/infisical. Only reachable from the server itself; open it through an ssh tunnel.
+name: infisical
+
+services:
+  infisical:
+    image: infisical/infisical:v0.167.31 # pinned: read the release notes and make a backup before raising it
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    ports: ["127.0.0.1:${INFISICAL_PORT:-8200}:8080"]
+    environment:
+      NODE_ENV: production
+      TELEMETRY_ENABLED: "false"
+      SITE_URL: http://localhost:${INFISICAL_PORT:-8200}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      DB_CONNECTION_URI: postgres://infisical:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/infisical
+      REDIS_URL: redis://redis:6379
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: infisical
+      POSTGRES_DB: infisical
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "infisical"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Infisical keeps its job queue here, so nothing may be evicted and it must survive a restart.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  db:
+  redis:

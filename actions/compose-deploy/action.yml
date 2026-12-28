@@ -32,6 +32,12 @@ inputs:
   keep-backups:
     description: Number of files to keep in deploy-dir/backups.
     default: "14"
+  infisical-project-id:
+    description: Infisical project to write .env from. Leave empty when .env is maintained by hand on the server.
+    default: ""
+  infisical-environment:
+    description: Environment slug in that Infisical project, for example staging or prod.
+    default: ""
 
 runs:
   using: composite
@@ -48,4 +54,6 @@ runs:
         HEALTH_TIMEOUT: ${{ inputs.health-timeout }}
         BACKUP_CMD: ${{ inputs.backup-command }}
         KEEP_BACKUPS: ${{ inputs.keep-backups }}
+        INFISICAL_PROJECT_ID: ${{ inputs.infisical-project-id }}
+        INFISICAL_ENVIRONMENT: ${{ inputs.infisical-environment }}
       run: bash "${{ github.action_path }}/deploy.sh"

@@ -14,6 +14,9 @@
 #   HEALTH_TIMEOUT    seconds to wait for a healthy app (default: 120)
 #   BACKUP_CMD        command run in DEPLOY_DIR before deploying (optional)
 #   KEEP_BACKUPS      number of files to keep in DEPLOY_DIR/backups (default: 14)
+#   INFISICAL_PROJECT_ID, INFISICAL_ENVIRONMENT
+#                     write .env from this Infisical project and environment before deploying (optional,
+#                     see infisical-env.sh). Without them, .env is maintained by hand on the server.
 set -euo pipefail
 
 : "${DEPLOY_DIR:?DEPLOY_DIR is required}"
@@ -29,16 +32,74 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 BACKUP_CMD="${BACKUP_CMD:-}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-14}"
 
+export INFISICAL_PROJECT_ID="${INFISICAL_PROJECT_ID:-}" INFISICAL_ENVIRONMENT="${INFISICAL_ENVIRONMENT:-}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 log() { printf '\n==> %s\n' "$*"; }
 fail() { printf '::error::%s\n' "$*"; exit 1; }
 
 [ -d "$DEPLOY_DIR" ] || fail "Deploy folder $DEPLOY_DIR does not exist. Prepare the server first (see docs/server-setup.md)."
-[ -f "$DEPLOY_DIR/.env" ] || fail "$DEPLOY_DIR/.env is missing. Create it on the server; it is never deployed from git."
+[ -n "$INFISICAL_PROJECT_ID" ] || [ -f "$DEPLOY_DIR/.env" ] \
+  || fail "$DEPLOY_DIR/.env is missing. Create it on the server; it is never deployed from git."
 [ -f "$COMPOSE_SRC" ] || fail "Compose file $COMPOSE_SRC not found in the checkout."
+
+mkdir -p "$DEPLOY_DIR/.deploy" "$DEPLOY_DIR/backups"
+
+env_changed=""
+env_marker="# Written by the deploy pipeline from Infisical. Do not edit: the next deploy overwrites it."
+
+# Names of the variables set in an .env file.
+env_names() { sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=.*/\2/p' "$1" | sort -u; }
+
+write_env() {
+  local env="$DEPLOY_DIR/.env" new="$DEPLOY_DIR/.deploy/env.new" status=0 missing
+  bash "$here/infisical-env.sh" "$new" || status=$?
+  if [ "$status" -eq 75 ] && [ -f "$env" ]; then
+    echo "::warning::Infisical can't be reached; deploying with the .env from the last time."
+    return 0
+  fi
+  [ "$status" -eq 0 ] || fail "Could not get the secrets from Infisical; nothing was changed."
+  (umask 077 && { echo "$env_marker"; cat "$new"; } > "$new.full")
+  mv "$new.full" "$new"
+
+  if [ -f "$env" ]; then
+    if cmp -s "$new" "$env"; then
+      rm -f "$new"
+      echo "No changes since the last deploy."
+      return 0
+    fi
+    if ! grep -qxF -- "$env_marker" "$env"; then
+      # First time over a hand-written file: a forgotten value must not disappear silently.
+      missing="$(comm -23 <(env_names "$env") <(env_names "$new") | tr '\n' ' ')"
+      if [ -n "$missing" ]; then
+        rm -f "$new"
+        fail "In $env but not in Infisical: ${missing% }. Add them in Infisical, or remove them from the file. Nothing was changed."
+      fi
+      (umask 077 && cp "$env" "$env.before-infisical")
+      echo "The hand-written file is kept as $env.before-infisical."
+    fi
+    (umask 077 && cp "$env" "$DEPLOY_DIR/.deploy/env.previous")
+    env_changed=1
+  fi
+  mv "$new" "$env"
+}
+
+# Until the new version is healthy, a failure puts the previous .env back.
+restore_env() {
+  [ -n "$env_changed" ] || return 0
+  mv "$DEPLOY_DIR/.deploy/env.previous" "$DEPLOY_DIR/.env"
+  env_changed=""
+  echo "Put the previous .env back."
+}
+trap restore_env EXIT
+
+if [ -n "$INFISICAL_PROJECT_ID" ]; then
+  log "Secrets from Infisical"
+  write_env
+fi
 
 cp "$COMPOSE_SRC" "$DEPLOY_DIR/compose.yaml"
 cd "$DEPLOY_DIR"
-mkdir -p .deploy backups
 
 previous="$(cat .deploy/current 2>/dev/null || true)"
 
@@ -95,6 +156,9 @@ log "Health check $HEALTH_URL"
 if healthy; then
   echo "$IMAGE" > .deploy/current
   printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$IMAGE" >> .deploy/history
+  # shellcheck disable=SC2034 # read by restore_env, which runs on exit
+  env_changed=""
+  rm -f .deploy/env.previous
   docker image prune -f >/dev/null || true
   log "Deployed $IMAGE"
   exit 0
@@ -104,8 +168,10 @@ echo "::group::Logs of ${services[*]}"
 docker compose logs --tail 100 "${services[@]}" || true
 echo "::endgroup::"
 
-if [ -n "$previous" ] && [ "$previous" != "$IMAGE" ]; then
+# Same image but other values: going back to the previous .env is a rollback too.
+if [ -n "$previous" ] && { [ "$previous" != "$IMAGE" ] || [ -n "$env_changed" ]; }; then
   log "Rolling back to $previous"
+  restore_env
   write_override "$previous"
   docker compose up -d --remove-orphans
   HEALTH_EXPECT="" healthy || echo "::warning::Rollback is up but not healthy either. Check the server."

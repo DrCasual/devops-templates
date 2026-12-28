@@ -54,6 +54,8 @@ sudo chown github-runner: "$DIR" "$DIR"/.env "$DIR"/backups "$DIR"/.deploy
 sudo chmod 600 "$DIR"/.env
 ```
 
+With [Infisical](secrets.md) you skip the `.env` lines above: the first deploy writes the file.
+
 Give every environment its own `COMPOSE_PROJECT_NAME` and its own host port in `.env`, so staging and production can run side by side.
 
 Data folders (uploads, database) get the owner that the **container** expects, not `github-runner`. The project's README says which one that is.
