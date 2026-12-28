@@ -129,5 +129,5 @@ jobs:
             echo "### Deployed to $ENVIRONMENT"
             echo "- Image: \`$IMAGE\`"
             echo "- Commit: \`${GITHUB_SHA::7}\`"
-            [ -n "$URL" ] && echo "- Live: $URL"
+            if [ -n "$URL" ]; then echo "- Live: $URL"; fi
           } >> "$GITHUB_STEP_SUMMARY"
