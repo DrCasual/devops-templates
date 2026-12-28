@@ -18,7 +18,7 @@ feature/… ──PR──▶ main ───────────────
 - **Merge to `main`:** the image is built once, tagged `sha-<7 chars>`, pushed to GHCR and deployed to staging.
 - **Version tag (`v2026.11.0`, calendar versions):** the exact image that ran on staging gets the version tag and goes to production. No rebuild.
 
-Branching and release conventions are in [docs/conventions.md](docs/conventions.md). Server setup is in [docs/server-setup.md](docs/server-setup.md).
+Branching and release conventions are in [docs/conventions.md](docs/conventions.md). Server setup is in [docs/server-setup.md](docs/server-setup.md). Keeping secrets in a web interface instead of in `.env` files by hand is in [docs/secrets.md](docs/secrets.md).
 
 ## Reusable workflows
 
@@ -30,7 +30,7 @@ Call them with `uses: DrCasual/devops-templates/.github/workflows/<file>@v1`.
 | `ci-node.yml` | `npm ci`, typecheck, lint, test, build | `node-version`, `working-directory`, `*-command` |
 | `docker-image.yml` | build image, optional smoke test, optional push to GHCR as `sha-<7>` | `push`, `extra-tags`, `smoke-command`, `build-args` |
 | `promote-image.yml` | add release tags to the image of this commit (builds it if missing) | `tags` (default: git tag + `latest`) |
-| `deploy.yml` | deploy on a self-hosted runner: backup → pull → optional database update → up → health check → rollback | `environment`, `image`, `deploy-dir`, `health-url`, `backup-command`, `service` (one or more), `migrate-service`, `runs-on`, `latest-only` (skip when the branch already moved on) |
+| `deploy.yml` | deploy on a self-hosted runner: backup → pull → optional database update → up → health check → rollback | `environment`, `image`, `deploy-dir`, `health-url`, `backup-command`, `service` (one or more), `migrate-service`, `infisical-project-id` and `infisical-environment` (optional), `runs-on`, `latest-only` (skip when the branch already moved on) |
 | `github-release.yml` | GitHub Release with generated notes; `-rc` tags become pre-releases | `notes-prefix` |
 | `pr-labels.yml` | label PRs `feature` / `fix` / `chore` from the branch prefix | — |
 
@@ -46,7 +46,7 @@ The composite action `actions/compose-deploy` does the actual deploy and can als
 
 ### What lives only on the server
 
-`<deploy-dir>/.env` (secrets and `COMPOSE_PROJECT_NAME`), `data/` and database folders. The pipeline never writes them. It only writes `compose.yaml`, `compose.override.yaml`, `backups/` and `.deploy/` (current image and history).
+`<deploy-dir>/.env` (secrets and `COMPOSE_PROJECT_NAME`), `data/` and database folders. The pipeline never writes them, with one exception: with `infisical-project-id` set, it writes `.env` from [Infisical](docs/secrets.md). Otherwise it only writes `compose.yaml`, `compose.override.yaml`, `backups/` and `.deploy/` (current image and history).
 
 ## Versioning this repo
 

@@ -49,6 +49,16 @@ on:
       keep-backups:
         type: string
         default: "14"
+      infisical-project-id:
+        description: >-
+          Infisical project to write .env from (docs/secrets.md). Leave empty when .env is maintained by hand on
+          the server.
+        type: string
+        default: ""
+      infisical-environment:
+        description: Environment slug in that Infisical project, for example staging or prod.
+        type: string
+        default: ""
       url:
         description: Public URL, shown in the run summary.
         type: string
@@ -105,6 +115,8 @@ jobs:
           health-timeout: ${{ inputs.health-timeout }}
           backup-command: ${{ inputs.backup-command }}
           keep-backups: ${{ inputs.keep-backups }}
+          infisical-project-id: ${{ inputs.infisical-project-id }}
+          infisical-environment: ${{ inputs.infisical-environment }}
 
       - name: Summary
         if: steps.latest.outputs.skip != 'true'

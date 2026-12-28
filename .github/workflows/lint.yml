@@ -19,4 +19,4 @@ jobs:
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
           ./actionlint -color
       - name: shellcheck
-        run: shellcheck actions/*/*.sh
+        run: shellcheck actions/*/*.sh infisical/*.sh
